@@ -53,6 +53,8 @@ services:
       storage__S3Storage__endpoint: http://minio:9000
       storage__S3Storage__accessKeyId: minio-user
       storage__S3Storage__secretAccessKey: minio-pass
+      storage__S3Storage__multipartUploadThresholdBytes: "26214400"
+      storage__S3Storage__multipartChunkSizeBytes: "5242880"
       urls__media: http://127.0.0.1:9000/ghost-dev/ab/ab1234567890abcdef1234567890abcd
       urls__files: http://127.0.0.1:9000/ghost-dev/ab/ab1234567890abcdef1234567890abcd
     depends_on:

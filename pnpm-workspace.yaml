@@ -2,6 +2,7 @@ packages:
   - 'ghost/*'
   - 'apps/*'
   - 'e2e'
+  - 'platform'
 
 strictDepBuilds: true
 

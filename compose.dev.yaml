@@ -61,6 +61,7 @@ services:
     command: ["pnpm", "dev"]
     volumes:
       - ./ghost:/home/ghost/ghost
+      - ./platform:/home/ghost/platform
       # Mount specific content subdirectories to preserve themes/adapters from source
       - ghost-dev-data:/home/ghost/ghost/core/content/data
       - ghost-dev-images:/home/ghost/ghost/core/content/images
