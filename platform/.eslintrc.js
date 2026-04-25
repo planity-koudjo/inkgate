@@ -4,6 +4,17 @@ module.exports = {
         node: true,
     },
     parserOptions: {
-        ecmaVersion: "latest",
+        ecmaVersion: 'latest',
+        sourceType: 'module',
     },
+    overrides: [
+        {
+            files: ['**/*.ts'],
+            parser: '@typescript-eslint/parser',
+            parserOptions: {
+                ecmaVersion: 'latest',
+                sourceType: 'module',
+            },
+        },
+    ],
 };

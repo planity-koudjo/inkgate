@@ -476,6 +476,51 @@ services:
 
 ---
 
+## Phase 5 — Thème
+
+### 14. Thème custom from scratch
+
+**Fichiers** :
+```
+content/themes/theme-custom/
+├── index.hbs               ← liste articles
+├── post.hbs                ← page article/chapitre
+├── page.hbs                ← pages statiques
+├── tag.hbs                 ← archives par tag
+├── ecoute.hbs              ← page audio (réutilise Phase 2)
+├── error.hbs               ← page erreur
+├── partials/
+│   ├── header.hbs
+│   ├── footer.hbs
+│   ├── email-capture.hbs   ← réutilise Phase 1
+│   ├── chatbot.hbs         ← réutilise Phase 2
+│   ├── paywall.hbs         ← CTA upgrade selon tier
+│   └── ads/                ← réutilise Phase 2
+│       ├── sidebar.hbs
+│       ├── in-chapter.hbs
+│       ├── footer.hbs
+│       └── exit-intent.hbs
+├── assets/
+│   ├── css/
+│   │   └── main.css        ← mobile first
+│   └── js/
+│       ├── email-capture.js  ← réutilise Phase 1
+│       ├── chatbot.js        ← réutilise Phase 2
+│       ├── audio-player.js   ← réutilise Phase 2
+│       └── sw.js             ← Service Worker PWA (réutilise Phase 2)
+├── package.json
+└── manifest.json           ← PWA manifest
+
+```
+
+**Règles** :
+- Mobile first, CSS vanilla ou Tailwind
+- Access control via helpers Ghost natifs (`{{#has tier="..."}}`  )
+- Tags Ghost : `free-preview`, `lecteur`, `intime`, `collector`, `collector-only`
+- Activer via Ghost Admin → Design
+
+---
+
 ## État d'avancement
 
 | # | Feature | Statut |
@@ -493,3 +538,4 @@ services:
 | 11 | Chat vocal bidirectionnel | ⬜ À faire |
 | 12 | Génération images IA | ⬜ À faire |
 | 13 | Chapitres bonus Collector-only | ⬜ À faire |
+| 14 | Thème custom from scratch | ⬜ À faire (Phase 5 — dernier) |
