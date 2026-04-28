@@ -1,0 +1,75 @@
+import { createGhostAdminJWT } from './ghost-jwt';
+
+const ghostUrl = () => process.env.GHOST_API_URL!;
+
+export async function getMemberTier(memberId: string): Promise<string> {
+    const token = createGhostAdminJWT();
+    const res = await fetch(
+        `${ghostUrl()}/ghost/api/admin/members/${memberId}/?include=tiers`,
+        { headers: { Authorization: `Ghost ${token}` } },
+    );
+    if (!res.ok) throw new Error(`Ghost Admin API error: ${res.status}`);
+    const { members } = await res.json() as { members: Array<{ tiers?: Array<{ slug: string }> }> };
+    return members[0]?.tiers?.[0]?.slug ?? 'free';
+}
+
+export async function createGhostMember(
+    email: string,
+    name: string,
+    labels?: Array<{ name: string }>,
+): Promise<string> {
+    const token = createGhostAdminJWT();
+    const member: Record<string, unknown> = { email, name };
+    if (labels?.length) member['labels'] = labels;
+    const res = await fetch(`${ghostUrl()}/ghost/api/admin/members/`, {
+        method: 'POST',
+        headers: {
+            Authorization: `Ghost ${token}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ members: [member] }),
+    });
+
+    if (res.status === 422) {
+        const existing = await getMemberByEmail(email);
+        if (!existing) throw new Error('Ghost member exists but not found by email');
+        return existing.id;
+    }
+    if (!res.ok) throw new Error(`Ghost member create failed: ${res.status} ${await res.text()}`);
+    const { members } = await res.json() as { members: Array<{ id: string }> };
+    return members[0].id;
+}
+
+export async function getMemberByEmail(email: string): Promise<{ id: string; name: string } | null> {
+    const token = createGhostAdminJWT();
+    const filter = encodeURIComponent(`email:'${email.replace(/'/g, "\\'")}'`);
+    const res = await fetch(
+        `${ghostUrl()}/ghost/api/admin/members/?filter=${filter}&limit=1`,
+        { headers: { Authorization: `Ghost ${token}` } },
+    );
+    if (!res.ok) throw new Error(`Ghost Admin API error: ${res.status}`);
+    const { members } = await res.json() as { members: Array<{ id: string; name: string }> };
+    return members[0] ?? null;
+}
+
+export async function updateGhostName(memberId: string, name: string): Promise<void> {
+    const token = createGhostAdminJWT();
+    const res = await fetch(`${ghostUrl()}/ghost/api/admin/members/${memberId}/`, {
+        method: 'PUT',
+        headers: {
+            Authorization: `Ghost ${token}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ members: [{ name }] }),
+    });
+    if (!res.ok) throw new Error(`Ghost member update failed: ${res.status}`);
+}
+
+export async function sendMagicLink(email: string, emailType: 'signup' | 'signin'): Promise<void> {
+    const res = await fetch(`${ghostUrl()}/members/api/send-magic-link/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, emailType }),
+    });
+    if (res.status !== 201) throw new Error(`Ghost send-magic-link failed: ${res.status}`);
+}

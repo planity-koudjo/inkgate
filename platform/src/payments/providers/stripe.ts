@@ -1,13 +1,29 @@
 import Stripe from 'stripe';
 import type { Request } from 'express';
-import { PaymentProviderBase } from '../base';
-import type { Member, Product, SubscriptionResult, PaymentResult, SubscriptionStatus } from '../base';
+import { PaymentProviderBase, TIERS } from '../base';
+import type { Tier, Member, Product, SubscriptionResult, PaymentResult, SubscriptionStatus } from '../base';
 
-const PRICE_IDS: Record<string, string> = {
+const CHECKOUT_MODE = {
+    SUBSCRIPTION: 'subscription',
+    PAYMENT: 'payment',
+} as const;
+
+const PRICE_IDS: Record<Tier, string> = {
     lecteur: process.env.STRIPE_PRICE_LECTEUR ?? '',
     intime: process.env.STRIPE_PRICE_INTIME ?? '',
     collector: process.env.STRIPE_PRICE_COLLECTOR ?? ''
 };
+
+const checkoutUrls = () => ({
+    subscription: {
+        success_url: `${process.env.SITE_URL}/merci?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${process.env.SITE_URL}/#tarifs`,
+    },
+    payment: {
+        success_url: `${process.env.SITE_URL}/merci?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${process.env.SITE_URL}/boutique`,
+    },
+});
 
 export class StripeProvider extends PaymentProviderBase {
     private stripe: Stripe;
@@ -18,8 +34,9 @@ export class StripeProvider extends PaymentProviderBase {
     }
 
     async createSubscription(tier: string, member: Member): Promise<SubscriptionResult> {
-        const priceId = PRICE_IDS[tier];
-        if (!priceId) throw new Error(`Unknown tier: ${tier}`);
+        if (!TIERS.includes(tier as Tier)) throw new Error(`Unknown tier: ${tier}`);
+        const priceId = PRICE_IDS[tier as Tier];
+        if (!priceId) throw new Error(`Stripe price ID not configured for tier: ${tier}`);
 
         const customers = await this.stripe.customers.list({ email: member.email, limit: 1 });
         const customer = customers.data[0] ?? await this.stripe.customers.create({
@@ -29,14 +46,14 @@ export class StripeProvider extends PaymentProviderBase {
 
         const session = await this.stripe.checkout.sessions.create({
             customer: customer.id,
-            mode: 'subscription',
+            mode: CHECKOUT_MODE.SUBSCRIPTION,
             line_items: [{ price: priceId, quantity: 1 }],
-            success_url: `${process.env.SITE_URL}/merci?session_id={CHECKOUT_SESSION_ID}`,
-            cancel_url: `${process.env.SITE_URL}/#tarifs`,
+            ...checkoutUrls().subscription,
             metadata: { tier, ghost_member_id: member.id }
         });
 
-        return { checkoutUrl: session.url ?? '', sessionId: session.id };
+        if (!session.url) throw new Error(`Stripe checkout session ${session.id} has no URL`);
+        return { checkoutUrl: session.url, sessionId: session.id };
     }
 
     async cancelSubscription(subscriptionId: string): Promise<Stripe.Response<Stripe.Subscription>> {
@@ -45,7 +62,7 @@ export class StripeProvider extends PaymentProviderBase {
 
     async createOneTimePayment(product: Product, amount: string | number, metadata: Record<string, string>): Promise<PaymentResult> {
         const session = await this.stripe.checkout.sessions.create({
-            mode: 'payment',
+            mode: CHECKOUT_MODE.PAYMENT,
             line_items: [{
                 price_data: {
                     currency: 'eur',
@@ -54,12 +71,12 @@ export class StripeProvider extends PaymentProviderBase {
                 },
                 quantity: 1
             }],
-            success_url: `${process.env.SITE_URL}/merci?session_id={CHECKOUT_SESSION_ID}`,
-            cancel_url: `${process.env.SITE_URL}/boutique`,
+            ...checkoutUrls().payment,
             metadata
         });
 
-        return { checkoutUrl: session.url ?? '', paymentId: session.id };
+        if (!session.url) throw new Error(`Stripe checkout session ${session.id} has no URL`);
+        return { checkoutUrl: session.url, paymentId: session.id };
     }
 
     verifyWebhook(req: Request): Stripe.Event {

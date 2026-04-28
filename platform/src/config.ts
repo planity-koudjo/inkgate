@@ -4,6 +4,12 @@ export interface Config {
     chatbot: { quotas: Record<string, number> };
     downloads: { urlTtl: number };
     audio: { urlTtl: number };
+    features: {
+        subscriptions: boolean;
+        purchases: boolean;
+        downloads: boolean;
+        affiliates: boolean;
+    };
 }
 
 const config: Config = {
@@ -26,7 +32,13 @@ const config: Config = {
     },
     audio: {
         urlTtl: 7200
-    }
+    },
+    features: {
+        subscriptions: process.env.SUBSCRIPTIONS_ENABLED === 'true',
+        purchases: process.env.PURCHASES_ENABLED === 'true',
+        downloads: process.env.DOWNLOADS_ENABLED === 'true',
+        affiliates: process.env.AFFILIATES_ENABLED === 'true',
+    },
 };
 
 export default config;

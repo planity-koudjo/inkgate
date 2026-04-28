@@ -29,6 +29,11 @@ if [ -f /mnt/shared-config/.env.stripe ]; then
     fi
 fi
 
+# Run platform DB migrations before Ghost boots
+echo "[platform] Running migrations..."
+node /home/ghost/platform/scripts/migrate.js
+echo "[platform] Migrations done"
+
 # Execute the CMD
 exec "$@"
 

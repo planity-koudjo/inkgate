@@ -251,6 +251,31 @@ When the user asks you to create a commit or draft a commit message, load and fo
 - **Translations:** Separate namespaces (`portal.json`, `comments.json`)
 - **Build:** UMD bundles for CDN distribution
 
+### When Working on Platform (`platform/`)
+
+The `platform/` package is a TypeScript Express router mounted **inside Ghost's process** at `/platform` via `ghost/core/core/server/web/parent/backend.js`. It runs in the same Node.js process as Ghost — no separate server, no separate `.env` file.
+
+**Environment variables:** Platform reads `process.env` directly. Vars must be injected into Ghost's environment:
+- Dev: add to root `.env` (Docker Compose loads it into the Ghost container)
+- Prod: server environment / Docker run env
+
+**Reference for all platform env vars:** `.env.platform.example` at repo root.
+
+**Feature flags** — must be explicitly set to `'true'` to enable (disabled by default if absent):
+```
+SUBSCRIPTIONS_ENABLED=true   # payments/webhooks/payment/*
+PURCHASES_ENABLED=true        # /shop/* + /webhooks/fulfillment/*
+DOWNLOADS_ENABLED=true        # /downloads/*
+AFFILIATES_ENABLED=true       # /affiliates/*
+```
+
+**Entry point:** `platform/index.js` (registers `tsx` CJS hook, exports router from `platform/src/index.ts`)
+
+**Typecheck:** `pnpm nx run @inkgate/platform:typecheck`
+
+**Email capture — Ghost member dedup strategy:**
+Ghost Admin API `POST /ghost/api/admin/members/` returns 422 if email already exists. Current approach (Option A): catch 422, treat as success (idempotent). If clean opt-in list becomes a requirement, Option E is pre-designed: capture → MailerLite only → double opt-in confirmed → MailerLite webhook → platform creates Ghost member async. This keeps Ghost member list = confirmed opt-ins only.
+
 ### When Working on Backend
 - **Core logic:** `ghost/core/core/server/`
 - **Database Schema:** `ghost/core/core/server/data/schema/`

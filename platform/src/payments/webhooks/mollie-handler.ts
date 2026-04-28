@@ -1,43 +1,46 @@
 import logging from '@tryghost/logging';
+import { SequenceType } from '@mollie/api-client';
 import type { Payment } from '@mollie/api-client';
+import { isProcessed, markProcessed } from '../../lib/dedup';
+import { enqueue } from '../../lib/fulfillment-queue';
 
-const processed = new Map<string, number>();
-const PROCESSED_TTL = 86400000;
+type MollieStatusHandler = (payment: Payment) => Promise<Record<string, unknown>>;
 
-export async function handleMollieWebhook(payment: Payment): Promise<Record<string, unknown>> {
-    if (processed.has(payment.id)) {
-        return { skipped: true, paymentId: payment.id };
-    }
-
-    let result: Record<string, unknown>;
-
-    switch (payment.status) {
-        case 'paid':
-            result = await onPaid(payment);
-            break;
-        case 'failed':
-        case 'canceled':
-        case 'expired':
-            result = await onFailed(payment);
-            break;
-        default:
-            return { unhandled: true, status: payment.status };
-    }
-
-    processed.set(payment.id, Date.now());
-    setTimeout(() => processed.delete(payment.id), PROCESSED_TTL);
-
-    return result;
-}
-
-async function onPaid(payment: Payment): Promise<Record<string, unknown>> {
-    // TODO: update Ghost member tier or fulfill one-shot order
+const onPaid: MollieStatusHandler = async (payment) => {
     logging.info(`[payments] mollie.paid id=${payment.id} seq=${payment.sequenceType}`);
-    return { processed: true, type: 'paid', paymentId: payment.id };
-}
+    if (payment.sequenceType === SequenceType.oneoff) {
+        const meta = (payment.metadata ?? {}) as Record<string, string>;
+        const fulfillResult = await enqueue(payment.id, meta);
+        return { processed: true, type: 'paid', flow: 'purchase', paymentId: payment.id, ...fulfillResult };
+    }
+    // TODO: update Ghost member tier (first / recurring subscription payment)
+    return { processed: true, type: 'paid', flow: 'subscription', paymentId: payment.id };
+};
 
-async function onFailed(payment: Payment): Promise<Record<string, unknown>> {
+const onFailed: MollieStatusHandler = async (payment) => {
     // TODO: notify member
     logging.info(`[payments] mollie.${payment.status} id=${payment.id}`);
     return { processed: true, type: payment.status, paymentId: payment.id };
+};
+
+const MOLLIE_STATUS_HANDLERS: Record<string, MollieStatusHandler> = {
+    paid: onPaid,
+    failed: onFailed,
+    canceled: onFailed,
+    expired: onFailed,
+};
+
+export async function handleMollieWebhook(payment: Payment): Promise<Record<string, unknown>> {
+    if (isProcessed(payment.id)) {
+        return { skipped: true, paymentId: payment.id };
+    }
+
+    const handler = MOLLIE_STATUS_HANDLERS[payment.status];
+    if (!handler) {
+        return { unhandled: true, status: payment.status };
+    }
+
+    const result = await handler(payment);
+    markProcessed(payment.id);
+    return result;
 }

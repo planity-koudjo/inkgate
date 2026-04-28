@@ -1,5 +1,14 @@
 import type { Request } from 'express';
 
+export const TIERS = ['lecteur', 'intime', 'collector'] as const;
+export type Tier = (typeof TIERS)[number];
+
+export const TIER_AMOUNTS: Record<Tier, string> = {
+    lecteur: '9.00',
+    intime: '19.00',
+    collector: '39.00',
+};
+
 export interface Member {
     id: string;
     email: string;

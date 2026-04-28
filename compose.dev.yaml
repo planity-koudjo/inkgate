@@ -71,6 +71,7 @@ services:
       - shared-config:/mnt/shared-config:ro
     environment:
       NODE_ENV: development
+      GHOST_DEV_IS_DOCKER: "true"
       NODE_TLS_REJECT_UNAUTHORIZED: "0"
       DEBUG: ${DEBUG:-}
       database__client: mysql2
@@ -86,6 +87,46 @@ services:
       # Redis cache (optional)
       adapters__cache__Redis__host: redis
       adapters__cache__Redis__port: 6379
+      # Platform — required at startup
+      GHOST_API_URL: ${GHOST_API_URL:-http://localhost:2368}
+      SITE_URL: ${SITE_URL:-http://localhost:2368}
+      GHOST_ADMIN_API_KEY: ${GHOST_ADMIN_API_KEY:-}
+      # Platform — feature flags (all disabled unless .env sets them to 'true')
+      DOWNLOADS_ENABLED: ${DOWNLOADS_ENABLED:-false}
+      PURCHASES_ENABLED: ${PURCHASES_ENABLED:-false}
+      SUBSCRIPTIONS_ENABLED: ${SUBSCRIPTIONS_ENABLED:-false}
+      AFFILIATES_ENABLED: ${AFFILIATES_ENABLED:-false}
+      # Platform — downloads
+      DOWNLOAD_SECRET: ${DOWNLOAD_SECRET:-}
+      PLATFORM_ADMIN_KEY: ${PLATFORM_ADMIN_KEY:-}
+      # Platform — payments
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      MOLLIE_API_KEY: ${MOLLIE_API_KEY:-}
+      FULFILLMENT_WEBHOOK_TOKEN: ${FULFILLMENT_WEBHOOK_TOKEN:-}
+      # Platform — fulfillment providers
+      PRINTFUL_API_KEY: ${PRINTFUL_API_KEY:-}
+      PRINTFUL_STORE_ID: ${PRINTFUL_STORE_ID:-}
+      BOOKVAULT_API_KEY: ${BOOKVAULT_API_KEY:-}
+      BOOKVAULT_API_URL: ${BOOKVAULT_API_URL:-}
+      BOOKVAULT_DISPATCH_SERVICE: ${BOOKVAULT_DISPATCH_SERVICE:-}
+      # Platform — storage
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-platform-files}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      # Platform — email capture
+      MAILERLITE_API_KEY: ${MAILERLITE_API_KEY:-}
+      MAILERLITE_CAPTURE_GROUP_ID: ${MAILERLITE_CAPTURE_GROUP_ID:-}
+      # Platform — members DB
+      PLATFORM_DB_HOST: ${PLATFORM_DB_HOST:-mysql}
+      PLATFORM_DB_USER: ${PLATFORM_DB_USER:-root}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:-root}
+      PLATFORM_DB_NAME: ${PLATFORM_DB_NAME:-ghost_dev}
+      PLATFORM_DB_PORT: ${PLATFORM_DB_PORT:-3306}
+      GHOST_WEBHOOK_SECRET: ${GHOST_WEBHOOK_SECRET:-}
     depends_on:
       mysql:
         condition: service_healthy

@@ -1,14 +1,8 @@
 import { createMollieClient, SequenceType } from '@mollie/api-client';
 import type { MollieClient, Payment, Subscription } from '@mollie/api-client';
 import type { Request } from 'express';
-import { PaymentProviderBase } from '../base';
-import type { Member, Product, SubscriptionResult, PaymentResult, SubscriptionStatus } from '../base';
-
-const TIER_AMOUNTS: Record<string, string> = {
-    lecteur: '9.00',
-    intime: '19.00',
-    collector: '39.00'
-};
+import { PaymentProviderBase, TIER_AMOUNTS, TIERS } from '../base';
+import type { Tier, Member, Product, SubscriptionResult, PaymentResult, SubscriptionStatus } from '../base';
 
 export class MollieProvider extends PaymentProviderBase {
     private client: MollieClient;
@@ -19,8 +13,8 @@ export class MollieProvider extends PaymentProviderBase {
     }
 
     async createSubscription(tier: string, member: Member): Promise<SubscriptionResult> {
-        const amount = TIER_AMOUNTS[tier];
-        if (!amount) throw new Error(`Unknown tier: ${tier}`);
+        if (!TIERS.includes(tier as Tier)) throw new Error(`Unknown tier: ${tier}`);
+        const amount = TIER_AMOUNTS[tier as Tier];
 
         const payment = await this.client.payments.create({
             amount: { currency: 'EUR', value: amount },
@@ -31,7 +25,9 @@ export class MollieProvider extends PaymentProviderBase {
             metadata: { tier, member_id: member.id, member_email: member.email }
         });
 
-        return { checkoutUrl: payment.getCheckoutUrl() ?? '', paymentId: payment.id };
+        const checkoutUrl = payment.getCheckoutUrl();
+        if (!checkoutUrl) throw new Error(`Mollie payment ${payment.id} has no checkout URL`);
+        return { checkoutUrl, paymentId: payment.id };
     }
 
     async cancelSubscription(subscriptionId: string): Promise<Subscription> {
@@ -48,7 +44,9 @@ export class MollieProvider extends PaymentProviderBase {
             metadata
         });
 
-        return { checkoutUrl: payment.getCheckoutUrl() ?? '', paymentId: payment.id };
+        const checkoutUrl = payment.getCheckoutUrl();
+        if (!checkoutUrl) throw new Error(`Mollie payment ${payment.id} has no checkout URL`);
+        return { checkoutUrl, paymentId: payment.id };
     }
 
     async verifyWebhook(req: Request): Promise<Payment> {

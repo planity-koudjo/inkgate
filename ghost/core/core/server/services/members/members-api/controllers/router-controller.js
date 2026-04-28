@@ -998,6 +998,9 @@ module.exports = class RouterController {
         const member = await this._memberRepository.get({email: normalizedEmail});
 
         if (!member) {
+            if (emailType === 'signin') {
+                throw new NotFoundError({message: tpl(messages.memberNotFound)});
+            }
             // Return a fake otcRef when OTC was requested so the response
             // shape is identical regardless of whether a member exists
             return includeOTC ? {otcRef: crypto.randomUUID()} : {};

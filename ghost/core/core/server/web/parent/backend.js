@@ -14,7 +14,7 @@ module.exports = () => {
 
     backendApp.lazyUse(BASE_API_PATH, require('../api'));
     backendApp.lazyUse('/ghost/.well-known', require('../well-known'));
-    backendApp.lazyUse('/platform', require('../platform'));
+    backendApp.lazyUse('/platform', () => require('../platform'));
 
     backendApp.use('/ghost', require('../../services/auth/session').createSessionFromToken(), require('../admin')());
 
