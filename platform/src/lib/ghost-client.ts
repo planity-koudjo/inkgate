@@ -31,6 +31,12 @@ export async function createGhostMember(
     });
 
     if (res.status === 422) {
+        let body: { errors?: Array<{ type: string; message: string }> } = {};
+        try { body = await res.json(); } catch { /* non-JSON 422 */ }
+        const errType = body.errors?.[0]?.type;
+        if (errType !== 'AlreadyExistsError') {
+            throw new Error(`Ghost member create failed: ${body.errors?.[0]?.message ?? 'unknown 422'}`);
+        }
         const existing = await getMemberByEmail(email);
         if (!existing) throw new Error('Ghost member exists but not found by email');
         return existing.id;

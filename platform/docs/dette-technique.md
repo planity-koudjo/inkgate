@@ -27,7 +27,7 @@ Revue du 2026-04-25, mise à jour 2026-04-28. Classé par sévérité. Les items
   ISBN vide, adresse vide → ordre Bookvault créé avec champs blancs → échoue chez provider silencieusement, webhook répond `{ ok: true }`. Fix: valider champs requis par fulfiller avant appel provider.
   ⚠️ Bookvault non actif au lancement — priorité réduite, à traiter avant activation Bookvault.
 
-- [ ] **Ghost 422 capture masque vraies erreurs** (`capture/ghost.ts:18`)
+- [x] **Ghost 422 capture masque vraies erreurs** (`capture/ghost.ts:18`)
   Ghost retourne 422 pour doublon ET pour email invalide. Les deux traités comme succès silencieux. Fix: inspecter body de la 422 — `errors[0].type === 'ValidationError'` vs `'AlreadyExistsError'`.
 
 ---
@@ -111,6 +111,9 @@ Revue du 2026-04-25, mise à jour 2026-04-28. Classé par sévérité. Les items
 - [ ] **Sync Ghost tier sur événements abonnement non implémentée** (`payments/webhooks/stripe-handler.ts`, `payments/webhooks/mollie-handler.ts`)
   Stripe — 4 cas non câblés : (1) `checkout.session.completed` mode subscription → tier Ghost non mis à jour ; (2) `customer.subscription.updated` → sync tier depuis `price.id` ; (3) `customer.subscription.deleted` → downgrade vers free ; (4) `invoice.payment_failed` → notifier membre + grace period. Mollie — 2 cas : paiement subscription `paid` → tier non mis à jour ; `failed/canceled/expired` → membre non notifié. Bloqué : mapping `price.id / plan → tier slug` non défini. À traiter avant activation abonnements.
 
+- [ ] **Webhook Ghost — pas de protection replay** (`members/ghost-webhook.ts`)
+  Timestamp `t=` extrait et utilisé dans le HMAC mais âge non vérifié. Webhook intercepté + retenté après X minutes = signature toujours valide. Fix: rejeter si `|now - parseInt(ts)| > 300` secondes.
+
 ---
 
 ## BAS — Qualité code
@@ -129,6 +132,16 @@ Revue du 2026-04-25, mise à jour 2026-04-28. Classé par sévérité. Les items
 
 - [ ] **Config feature flags non loggées au démarrage**
   Impossible de savoir quelles features sont actives sans regarder les logs applicatifs. Fix: log état de chaque feature flag au boot.
+
+- [ ] **Webhook Ghost — event type non filtré** (`members/ghost-webhook.ts:42`)
+  Handler supprime pseudo pour tout event ayant `member.current.id`, pas uniquement `member.deleted`. Si webhook `member.updated` accidentellement enregistré → pseudo supprimé à chaque update. Fix: vérifier event type dans payload avant DELETE. Risque pratique faible (enregistrement manuel).
+
+---
+
+## Corrigé en session 2026-04-28
+
+- [x] **`lazyUse('/platform', ...)` — router appelé sans args** (`ghost/core/core/server/web/parent/backend.js`) — `require('../platform')` retournait le router directement au lieu d'une factory. `requireFn()` appelait `router()` sans args → `req=undefined` → TypeError sur toutes les routes `/platform/*`. Fix: `() => require('../platform')`.
+- [x] **Members signup — cas idempotent retournait 409** (`members/index.ts`) — `getByPseudo` check trop tôt, avant le lookup Ghost member → même utilisateur re-signup recevait 409 au lieu de 201. Fix: `takenRow` check déplacé après `getMemberByEmail`, uniquement sur les paths orphan/new-member.
 
 ---
 
