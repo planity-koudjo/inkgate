@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import logging from '@tryghost/logging';
 import config from './config';
 import paymentsWebhooks from './payments/webhooks/index';
 import purchasesRouter from './purchases/index';
@@ -20,13 +21,26 @@ function validateEnv(): void {
     if (!process.env.SITE_URL) {
         throw new Error('SITE_URL is required');
     }
-    if (config.features.downloads && !process.env.DOWNLOAD_SECRET) {
-        throw new Error('DOWNLOAD_SECRET is required when DOWNLOADS_ENABLED=true');
+    if (!process.env.GHOST_ADMIN_API_KEY || !process.env.GHOST_ADMIN_API_KEY.includes(':')) {
+        throw new Error('GHOST_ADMIN_API_KEY is required and must be in id:secret format');
+    }
+    if (config.features.downloads) {
+        if (!process.env.DOWNLOAD_SECRET) {
+            throw new Error('DOWNLOAD_SECRET is required when DOWNLOADS_ENABLED=true');
+        }
+        if (process.env.DOWNLOAD_SECRET.length < 32) {
+            throw new Error('DOWNLOAD_SECRET must be at least 32 characters');
+        }
     }
 }
 validateEnv();
+logging.info(`[platform] features: ${Object.entries(config.features).map(([k, v]) => `${k}=${String(v)}`).join(' ')}`);
 
 const router: Router = express.Router();
+
+router.get('/health', (_req, res) => {
+    res.json({ ok: true, ts: Date.now() });
+});
 
 // Phase 1 — commerce (all guarded by feature flags)
 if (config.features.subscriptions) {

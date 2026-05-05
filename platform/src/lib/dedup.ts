@@ -1,11 +1,9 @@
-const store = new Map<string, number>();
-const TTL = 86_400_000; // 24h
+import { db } from './db';
 
-export function isProcessed(id: string): boolean {
-    return store.has(id);
-}
-
-export function markProcessed(id: string): void {
-    store.set(id, Date.now());
-    setTimeout(() => store.delete(id), TTL);
+export async function claimEvent(id: string): Promise<boolean> {
+    const result = await db.raw(
+        'INSERT IGNORE INTO platform_webhook_dedup (event_id) VALUES (?)',
+        [id],
+    );
+    return (result[0] as { affectedRows: number }).affectedRows === 1;
 }

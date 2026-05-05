@@ -9,7 +9,9 @@ export class MollieProvider extends PaymentProviderBase {
 
     constructor() {
         super();
-        this.client = createMollieClient({ apiKey: process.env.MOLLIE_API_KEY ?? '' });
+        const key = process.env.MOLLIE_API_KEY;
+        if (!key) throw new Error('MOLLIE_API_KEY is not configured');
+        this.client = createMollieClient({ apiKey: key });
     }
 
     async createSubscription(tier: string, member: Member): Promise<SubscriptionResult> {
@@ -18,7 +20,7 @@ export class MollieProvider extends PaymentProviderBase {
 
         const payment = await this.client.payments.create({
             amount: { currency: 'EUR', value: amount },
-            description: `Abonnement ${tier} — inkgate`,
+            description: `Abonnement ${tier} — ${process.env.SITE_NAME ?? 'Inkgate'}`,
             redirectUrl: `${process.env.SITE_URL}/merci`,
             webhookUrl: `${process.env.SITE_URL}/platform/webhooks/payment/mollie`,
             sequenceType: SequenceType.first,
@@ -31,7 +33,9 @@ export class MollieProvider extends PaymentProviderBase {
     }
 
     async cancelSubscription(subscriptionId: string): Promise<Subscription> {
-        const [customerId, subId] = subscriptionId.split(':');
+        const parts = subscriptionId.split(':');
+        if (parts.length !== 2) throw new Error(`Invalid Mollie subscriptionId format: ${subscriptionId}`);
+        const [customerId, subId] = parts;
         return this.client.customerSubscriptions.cancel(subId, { customerId });
     }
 
@@ -56,7 +60,9 @@ export class MollieProvider extends PaymentProviderBase {
     }
 
     async getSubscriptionStatus(id: string): Promise<SubscriptionStatus> {
-        const [customerId, subId] = id.split(':');
+        const parts = id.split(':');
+        if (parts.length !== 2) throw new Error(`Invalid Mollie subscriptionId format: ${id}`);
+        const [customerId, subId] = parts;
         const sub = await this.client.customerSubscriptions.get(subId, { customerId });
         return {
             id: `${customerId}:${subId}`,

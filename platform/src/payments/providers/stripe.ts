@@ -30,7 +30,9 @@ export class StripeProvider extends PaymentProviderBase {
 
     constructor() {
         super();
-        this.stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? '');
+        const key = process.env.STRIPE_SECRET_KEY;
+        if (!key) throw new Error('STRIPE_SECRET_KEY is not configured');
+        this.stripe = new Stripe(key);
     }
 
     async createSubscription(tier: string, member: Member): Promise<SubscriptionResult> {
@@ -49,7 +51,8 @@ export class StripeProvider extends PaymentProviderBase {
             mode: CHECKOUT_MODE.SUBSCRIPTION,
             line_items: [{ price: priceId, quantity: 1 }],
             ...checkoutUrls().subscription,
-            metadata: { tier, ghost_member_id: member.id }
+            metadata: { tier, ghost_member_id: member.id },
+            subscription_data: { metadata: { tier, ghost_member_id: member.id, email: member.email } },
         });
 
         if (!session.url) throw new Error(`Stripe checkout session ${session.id} has no URL`);
@@ -80,12 +83,10 @@ export class StripeProvider extends PaymentProviderBase {
     }
 
     verifyWebhook(req: Request): Stripe.Event {
+        const secret = process.env.STRIPE_WEBHOOK_SECRET;
+        if (!secret) throw new Error('STRIPE_WEBHOOK_SECRET is not configured');
         const sig = req.headers['stripe-signature'] as string;
-        return this.stripe.webhooks.constructEvent(
-            req.body as Buffer,
-            sig,
-            process.env.STRIPE_WEBHOOK_SECRET ?? ''
-        );
+        return this.stripe.webhooks.constructEvent(req.body as Buffer, sig, secret);
     }
 
     async getSubscriptionStatus(id: string): Promise<SubscriptionStatus> {

@@ -1,8 +1,14 @@
+import logging from '@tryghost/logging';
+import { timedFetch } from '../lib/timed-fetch';
+
 const MAILERLITE_API_BASE = process.env.MAILERLITE_API_URL ?? 'https://connect.mailerlite.com/api';
 
 export async function addToMailerLite(email: string, name: string, groupId?: string): Promise<void> {
     const apiKey = process.env.MAILERLITE_API_KEY ?? '';
-    if (!apiKey) return; // MailerLite not configured — skip silently
+    if (!apiKey) {
+        logging.warn('[mailerlite] MAILERLITE_API_KEY absent — subscriber add skipped');
+        return;
+    }
 
     const resolvedGroupId = groupId ?? process.env.MAILERLITE_CAPTURE_GROUP_ID;
 
@@ -13,7 +19,7 @@ export async function addToMailerLite(email: string, name: string, groupId?: str
     };
     if (resolvedGroupId) subscriber['groups'] = [resolvedGroupId];
 
-    const res = await fetch(`${MAILERLITE_API_BASE}/subscribers`, {
+    const res = await timedFetch(`${MAILERLITE_API_BASE}/subscribers`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${apiKey}`,

@@ -1,12 +1,14 @@
+import logging from '@tryghost/logging';
 import { verifyDownloadToken } from './token';
 import { verifyGhostMemberJWT } from './jwt';
 import { getMemberTier } from '../lib/ghost-client';
 import { TIERS } from '../payments/base';
 
-const TIER_RANK: Record<string, number> = {
+export const TIER_RANK: Record<string, number> = {
     free: 0,
     ...Object.fromEntries(TIERS.map((tier, i) => [tier, i + 1])),
 };
+export const VALID_MIN_TIERS = ['free', ...TIERS] as const;
 
 export const ACCESS_TYPES = ['tier', 'oneshot', 'both'] as const;
 export type AccessType = (typeof ACCESS_TYPES)[number];
@@ -54,7 +56,8 @@ export async function checkAccess(params: {
             if (actual >= required) return { granted: true, email, via: VIA.TIER };
             return { granted: false, reason: `Tier ${tier} insufficient, requires ${minTier}` };
         } catch (err: unknown) {
-            return { granted: false, reason: (err as Error).message };
+            logging.error(`[downloads] JWT/tier check failed: ${(err as Error).message}`);
+            return { granted: false, reason: 'Authentication failed' };
         }
     }
 

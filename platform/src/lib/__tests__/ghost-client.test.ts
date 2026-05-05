@@ -1,4 +1,4 @@
-import { createGhostMember } from '../ghost-client';
+import { createGhostMember, getMemberTier, invalidateMemberTierCache, updateGhostMemberTier, invalidateGhostTiersCache } from '../ghost-client';
 
 jest.mock('../ghost-jwt', () => ({
     createGhostAdminJWT: () => 'mock-jwt-token',
@@ -87,5 +87,167 @@ describe('createGhostMember — other status codes', () => {
 
         await expect(createGhostMember('a@b.com', 'Alice'))
             .rejects.toThrow('Ghost member create failed: 500');
+    });
+});
+
+// ─── getMemberTier — tier cache ──────────────────────────────────────────────
+
+const TIER_MEMBER_ID = 'cache-test-member-1';
+
+function makeTierResponse(tier: string) {
+    return makeResponse(200, { members: [{ tiers: [{ slug: tier }] }] });
+}
+
+describe('getMemberTier — cache', () => {
+    afterEach(() => {
+        invalidateMemberTierCache(TIER_MEMBER_ID);
+        jest.restoreAllMocks();
+    });
+    it('premier appel → fetch Ghost + résultat en cache', async () => {
+        fetchMock.mockResolvedValue(makeTierResponse('lecteur'));
+
+        const tier = await getMemberTier(TIER_MEMBER_ID);
+
+        expect(tier).toBe('lecteur');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('deuxième appel même memberId → cache hit, 0 fetch supplémentaire', async () => {
+        fetchMock.mockResolvedValue(makeTierResponse('lecteur'));
+
+        await getMemberTier(TIER_MEMBER_ID);
+        fetchMock.mockClear();
+        const tier = await getMemberTier(TIER_MEMBER_ID);
+
+        expect(tier).toBe('lecteur');
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('cache expiré (Date.now avancé 15 min+1) → refetch', async () => {
+        fetchMock.mockResolvedValue(makeTierResponse('lecteur'));
+        await getMemberTier(TIER_MEMBER_ID);
+        fetchMock.mockClear();
+
+        const oneMinMs = 1 * 60 * 1000;
+        jest.spyOn(Date, 'now').mockReturnValue(Date.now() + oneMinMs + 1);
+
+        fetchMock.mockResolvedValue(makeTierResponse('intime'));
+        const tier = await getMemberTier(TIER_MEMBER_ID);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(tier).toBe('intime');
+    });
+
+    it('invalidateMemberTierCache → prochain appel refetch', async () => {
+        fetchMock.mockResolvedValue(makeTierResponse('lecteur'));
+        await getMemberTier(TIER_MEMBER_ID);
+        fetchMock.mockClear();
+
+        invalidateMemberTierCache(TIER_MEMBER_ID);
+        fetchMock.mockResolvedValue(makeTierResponse('collector'));
+        const tier = await getMemberTier(TIER_MEMBER_ID);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(tier).toBe('collector');
+    });
+
+    it('fetch throw → exception propagée, rien en cache (prochain appel refetch)', async () => {
+        fetchMock.mockRejectedValueOnce(new Error('Ghost down'));
+
+        await expect(getMemberTier(TIER_MEMBER_ID)).rejects.toThrow('Ghost down');
+
+        fetchMock.mockResolvedValue(makeTierResponse('lecteur'));
+        const tier = await getMemberTier(TIER_MEMBER_ID);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(tier).toBe('lecteur');
+    });
+});
+
+// ─── updateGhostMemberTier ───────────────────────────────────────────────────
+
+describe('updateGhostMemberTier', () => {
+    afterEach(() => {
+        invalidateGhostTiersCache();
+        jest.restoreAllMocks();
+    });
+
+    function makeTiersResponse(tiers: Array<{ id: string; slug: string }>) {
+        return makeResponse(200, { tiers });
+    }
+
+    it('tier non-free → fetch tiers, PUT avec tier id correct', async () => {
+        fetchMock
+            .mockResolvedValueOnce(makeTiersResponse([
+                { id: 'tier_id_lecteur', slug: 'lecteur' },
+                { id: 'tier_id_intime', slug: 'intime' },
+            ]))
+            .mockResolvedValueOnce(makeResponse(200, {}));
+
+        await updateGhostMemberTier('member_1', 'lecteur');
+
+        const putCall = fetchMock.mock.calls[1];
+        expect(putCall[0]).toContain('/ghost/api/admin/members/member_1/');
+        const body = JSON.parse((putCall[1] as RequestInit).body as string);
+        expect(body).toEqual({ members: [{ tiers: [{ id: 'tier_id_lecteur' }] }] });
+    });
+
+    it('tier free → PUT avec tiers vide, pas de fetch tiers', async () => {
+        fetchMock.mockResolvedValueOnce(makeResponse(200, {}));
+
+        await updateGhostMemberTier('member_2', 'free');
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const putCall = fetchMock.mock.calls[0];
+        const body = JSON.parse((putCall[1] as RequestInit).body as string);
+        expect(body).toEqual({ members: [{ tiers: [] }] });
+    });
+
+    it('slug inconnu dans tiers Ghost → throw', async () => {
+        fetchMock.mockResolvedValueOnce(makeTiersResponse([{ id: 'tier_id_lecteur', slug: 'lecteur' }]));
+
+        await expect(updateGhostMemberTier('member_3', 'collector'))
+            .rejects.toThrow('Ghost tier not found for slug: collector');
+    });
+
+    it('Ghost PUT erreur → throw', async () => {
+        fetchMock
+            .mockResolvedValueOnce(makeTiersResponse([{ id: 'tier_id_lecteur', slug: 'lecteur' }]))
+            .mockResolvedValueOnce(makeResponse(500, {}, false));
+
+        await expect(updateGhostMemberTier('member_4', 'lecteur'))
+            .rejects.toThrow('Ghost member tier update failed: 500');
+    });
+
+    it('cache tiers — deuxième appel non-free ne refetch pas les tiers', async () => {
+        fetchMock
+            .mockResolvedValueOnce(makeTiersResponse([{ id: 'tier_id_lecteur', slug: 'lecteur' }]))
+            .mockResolvedValue(makeResponse(200, {}));
+
+        await updateGhostMemberTier('member_5', 'lecteur');
+        fetchMock.mockClear();
+        fetchMock.mockResolvedValue(makeResponse(200, {}));
+
+        await updateGhostMemberTier('member_6', 'lecteur');
+
+        // seul le PUT, pas de GET tiers
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0][0]).toContain('/ghost/api/admin/members/member_6/');
+    });
+
+    it('invalidateGhostTiersCache → prochain appel refetch tiers', async () => {
+        fetchMock
+            .mockResolvedValueOnce(makeTiersResponse([{ id: 'tier_id_lecteur', slug: 'lecteur' }]))
+            .mockResolvedValueOnce(makeResponse(200, {}));
+        await updateGhostMemberTier('member_7', 'lecteur');
+        fetchMock.mockClear();
+
+        invalidateGhostTiersCache();
+
+        fetchMock
+            .mockResolvedValueOnce(makeTiersResponse([{ id: 'tier_id_lecteur', slug: 'lecteur' }]))
+            .mockResolvedValueOnce(makeResponse(200, {}));
+        await updateGhostMemberTier('member_8', 'lecteur');
+
+        expect(fetchMock).toHaveBeenCalledTimes(2); // GET tiers + PUT member
     });
 });

@@ -1,13 +1,15 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-const TTL = 72 * 3600 * 1000; // 72h
+const DEFAULT_TTL = 72 * 3600 * 1000; // 72h
 
 function secret(): string {
-    return process.env.DOWNLOAD_SECRET ?? '';
+    const s = process.env.DOWNLOAD_SECRET;
+    if (!s) throw new Error('DOWNLOAD_SECRET env var is not set');
+    return s;
 }
 
-export function generateDownloadToken(fileId: string, email: string): string {
-    const exp = Date.now() + TTL;
+export function generateDownloadToken(fileId: string, email: string, ttlMs = DEFAULT_TTL): string {
+    const exp = Date.now() + ttlMs;
     const payload = `${fileId}:${email}:${exp}`;
     const sig = createHmac('sha256', secret()).update(payload).digest('hex');
     return `${exp}.${sig}`;

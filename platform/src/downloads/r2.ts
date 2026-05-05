@@ -57,9 +57,19 @@ export async function getFileMetadata(fileId: string): Promise<FileMetadata | nu
             description: m['description'] ?? '',
             originalName: m['original-name'] ?? `${fileId}.pdf`,
         };
-    } catch {
-        return null;
+    } catch (err: unknown) {
+        // 404 = object does not exist → return null (caller shows 404)
+        // Any other status (403, 5xx, network) → re-throw so caller returns 503
+        const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+        if (status === 404) return null;
+        throw err;
     }
+}
+
+function toBuffer(chunk: unknown): Buffer {
+    if (Buffer.isBuffer(chunk)) return chunk;
+    if (typeof chunk === 'string') return Buffer.from(chunk, 'binary');
+    return Buffer.from(chunk as Uint8Array);
 }
 
 export async function streamFromR2(fileId: string): Promise<Uint8Array> {
@@ -72,7 +82,7 @@ export async function streamFromR2(fileId: string): Promise<Uint8Array> {
     const stream = res.Body as Readable;
     const chunks: Buffer[] = [];
     for await (const chunk of stream) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+        chunks.push(toBuffer(chunk));
     }
     return Buffer.concat(chunks);
 }

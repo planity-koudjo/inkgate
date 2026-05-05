@@ -1,3 +1,5 @@
+import { timedFetch } from '../../lib/timed-fetch';
+
 export interface PrintfulRecipient {
     name: string;
     email: string;
@@ -34,7 +36,7 @@ export class PrintfulProvider {
         recipient: PrintfulRecipient,
         retailPrice: string,
     ): Promise<PrintfulOrderResult> {
-        const createRes = await fetch(`${this.baseUrl}/orders`, {
+        const createRes = await timedFetch(`${this.baseUrl}/orders`, {
             method: 'POST',
             headers: this.headers,
             body: JSON.stringify({
@@ -60,10 +62,13 @@ export class PrintfulProvider {
             throw new Error(`Printful createOrder failed: ${createRes.status} ${await createRes.text()}`);
         }
 
-        const createData = await createRes.json() as { result: { id: number } };
-        const orderId = createData.result.id;
+        const createData = await createRes.json() as { result?: { id?: number } };
+        const orderId = createData.result?.id;
+        if (orderId == null) {
+            throw new Error('Printful createOrder: missing result.id in response');
+        }
 
-        const confirmRes = await fetch(`${this.baseUrl}/orders/${orderId}/confirm`, {
+        const confirmRes = await timedFetch(`${this.baseUrl}/orders/${orderId}/confirm`, {
             method: 'POST',
             headers: this.headers,
         });

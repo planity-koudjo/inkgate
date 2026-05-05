@@ -1,11 +1,30 @@
 import express, { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import logging from '@tryghost/logging';
 import { createGhostMember, getMemberByEmail, updateGhostName, sendMagicLink } from '../lib/ghost-client';
 import { verifyGhostMemberJWT } from '../downloads/jwt';
 import * as pseudoRepo from './pseudo-repo';
+import { isValidEmail } from '../lib/validation';
+
+const signupLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests, try again later' },
+    skip: () => process.env.NODE_ENV === 'test',
+});
+
+const pseudoAvailLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests, try again later' },
+    skip: () => process.env.NODE_ENV === 'test',
+});
 
 const PSEUDO_REGEX = /^[a-zA-Z0-9_]{3,30}$/;
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function normalizePseudo(raw: string): string {
     return raw.toLowerCase().trim();
@@ -15,10 +34,10 @@ const router: Router = express.Router();
 router.use(express.json());
 
 // POST /platform/members/signup
-router.post('/signup', async (req, res) => {
+router.post('/signup', signupLimiter, async (req, res) => {
     const { email, pseudo: rawPseudo } = (req.body as { email?: string; pseudo?: string } | undefined) ?? {};
 
-    if (!email || !EMAIL_REGEX.test(email)) {
+    if (!email || !isValidEmail(email)) {
         return res.status(422).json({ error: 'Invalid email' });
     }
     if (!rawPseudo) {
@@ -90,7 +109,7 @@ router.post('/signup', async (req, res) => {
 });
 
 // GET /platform/members/pseudo-available?pseudo=xxx
-router.get('/pseudo-available', async (req, res) => {
+router.get('/pseudo-available', pseudoAvailLimiter, async (req, res) => {
     const rawPseudo = req.query['pseudo'];
     if (typeof rawPseudo !== 'string') {
         return res.json({ available: false });

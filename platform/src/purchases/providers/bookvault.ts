@@ -1,3 +1,5 @@
+import { timedFetch } from '../../lib/timed-fetch';
+
 export interface BookvaultRecipient {
     name: string;
     email: string;
@@ -31,7 +33,7 @@ export class BookvaultProvider {
         quantity: number,
         recipient: BookvaultRecipient,
     ): Promise<BookvaultOrderResult> {
-        const res = await fetch(`${this.baseUrl}/Order`, {
+        const res = await timedFetch(`${this.baseUrl}/Order`, {
             method: 'POST',
             headers: {
                 Authorization: this.authHeader,
@@ -57,7 +59,10 @@ export class BookvaultProvider {
             throw new Error(`Bookvault createOrder failed: ${res.status} ${await res.text()}`);
         }
 
-        const data = await res.json() as { PodRef: number; Progress: string };
+        const data = await res.json() as { PodRef?: number; Progress?: string };
+        if (data.PodRef == null || data.Progress == null) {
+            throw new Error('Bookvault createOrder: unexpected response shape (missing PodRef or Progress)');
+        }
         return { podRef: data.PodRef, status: data.Progress };
     }
 }

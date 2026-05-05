@@ -6,6 +6,8 @@ jest.mock('@tryghost/logging', () => ({
     __esModule: true,
     default: { info: jest.fn(), error: jest.fn(), warn: jest.fn() },
 }));
+// Disable rate limiter so tests don't hit 429 after 10 requests
+jest.mock('express-rate-limit', () => () => (_req: unknown, _res: unknown, next: () => void) => next());
 jest.mock('../pseudo-repo');
 jest.mock('../../lib/ghost-client');
 jest.mock('../../downloads/jwt');
