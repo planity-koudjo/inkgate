@@ -24,6 +24,15 @@ const pseudoAvailLimiter = rateLimit({
     skip: () => process.env.NODE_ENV === 'test',
 });
 
+const patchPseudoLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests, try again later' },
+    skip: () => process.env.NODE_ENV === 'test',
+});
+
 const PSEUDO_REGEX = /^[a-zA-Z0-9_]{3,30}$/;
 
 function normalizePseudo(raw: string): string {
@@ -40,7 +49,7 @@ router.post('/signup', signupLimiter, async (req, res) => {
     if (!email || !isValidEmail(email)) {
         return res.status(422).json({ error: 'Invalid email' });
     }
-    if (!rawPseudo) {
+    if (!rawPseudo || typeof rawPseudo !== 'string') {
         return res.status(422).json({ error: 'Pseudo is required' });
     }
     const pseudo = normalizePseudo(rawPseudo);
@@ -151,13 +160,13 @@ router.get('/pseudo', async (req, res) => {
 });
 
 // PATCH /platform/members/pseudo  (auth: Ghost member JWT)
-router.patch('/pseudo', async (req, res) => {
+router.patch('/pseudo', patchPseudoLimiter, async (req, res) => {
     const authHeader = req.headers.authorization;
     if (!authHeader?.startsWith('Bearer ')) {
         return res.status(401).json({ error: 'Missing auth' });
     }
     const { pseudo: rawPseudo } = (req.body as { pseudo?: string } | undefined) ?? {};
-    if (!rawPseudo) {
+    if (!rawPseudo || typeof rawPseudo !== 'string') {
         return res.status(422).json({ error: 'Pseudo is required' });
     }
     const pseudo = normalizePseudo(rawPseudo);
@@ -189,7 +198,19 @@ router.patch('/pseudo', async (req, res) => {
             throw err;
         }
         if (affected === 0) {
-            return res.status(404).json({ error: 'No pseudo to update — sign up first' });
+            // No existing pseudo (orphan member) — insert instead of update
+            try {
+                await pseudoRepo.insert(memberId, pseudo);
+            } catch (err: unknown) {
+                if ((err as { code?: string }).code === 'ER_DUP_ENTRY') {
+                    return res.status(409).json({ error: 'Pseudo already taken' });
+                }
+                throw err;
+            }
+            await updateGhostName(memberId, pseudo).catch((err: unknown) => {
+                logging.warn(`[members] Ghost name sync failed for ${memberId}: ${(err as Error).message}`);
+            });
+            return res.json({ pseudo });
         }
 
         await updateGhostName(memberId, pseudo).catch((err: unknown) => {

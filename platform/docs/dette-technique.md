@@ -1,6 +1,6 @@
 # Dette technique — platform/
 
-Revue du 2026-04-25, mise à jour 2026-05-04 (revue sécurité Tests Phase 1 #2-#4). Classé par sévérité. Les items résolus sont cochés.
+Revue du 2026-04-25, mise à jour 2026-05-05. Classé par sévérité. Les items résolus sont cochés.
 
 ---
 
@@ -110,8 +110,8 @@ Revue du 2026-04-25, mise à jour 2026-05-04 (revue sécurité Tests Phase 1 #2-
 - [ ] **Membre Ghost sans pseudo (orphelin)** (`members/index.ts`)
   Si INSERT pseudo échoue après création Ghost (crash réseau entre les deux) → membre Ghost existe sans pseudo dans `platform_member_pseudos`. Fix futur : vérifier à chaque login si pseudo manquant, forcer complétion via redirect.
 
-- [ ] **Credentials DB root** (`lib/db.ts`)
-  platform/ connecte avec l'user MySQL root — peut modifier les tables Ghost par accident. Fix : créer un user MySQL restreint (`platform_user`) avec accès limité aux tables `platform_*`.
+- [x] **Credentials DB root** (`lib/db.ts`)
+  ✓ Corrigé 2026-05-05 : `platform_user` restreint (SELECT/INSERT/UPDATE/DELETE sur `platform_*` uniquement). Scripts : `create-platform-user.sql` (à exécuter une fois en prod) + `migrate-and-grant.js` (migrations root + re-grant dynamique après chaque migration). `entrypoint.sh` utilise `PLATFORM_DB_MIGRATION_USER`/`PLATFORM_DB_MIGRATION_PASSWORD` pour les migrations DDL, fallback sur `PLATFORM_DB_USER`/`PLATFORM_DB_PASSWORD`. `compose.dev.yaml` + `.env.platform.example` mis à jour.
 
 ---
 
@@ -140,8 +140,8 @@ Revue du 2026-04-25, mise à jour 2026-05-04 (revue sécurité Tests Phase 1 #2-
   - Webhook `member.updated` ajouté dans `ghost-webhook.ts` → `invalidateMemberTierCache(memberId)` — invalidation immédiate sur changement de tier
   - Enregistrer le webhook `member.updated` dans Ghost Admin sur `POST /platform/webhooks/ghost` (étape manuelle)
 
-- [ ] **OOM downloads sur fichiers lourds** (`downloads/index.ts`)
-  Fichier entier chargé en RAM pour watermark. 200MB max × requêtes concurrentes = multiplicateur mémoire. Accepté au lancement (volume faible, pdf-lib ne supporte pas le streaming). Fix avant scale : pre-watermark à l'upload ou lib streaming.
+- [x] **OOM downloads sur fichiers lourds** (`downloads/index.ts`, `downloads/r2.ts`)
+  ✓ Corrigé 2026-05-05 : (1) `streamFromR2` remplace la boucle chunk manuelle par `Body.transformToByteArray()` — supprime la double allocation `chunks[] + Buffer.concat`. (2) Garde-fou taille : `sizeBytes` capturé depuis `HeadObjectCommand.ContentLength`, retourne 413 si `sizeBytes > DOWNLOAD_MAX_WATERMARK_BYTES` (défaut 100 Mo, configurable, `=0` désactive). pdf-lib ne supporte toujours pas le streaming — fichiers > seuil non servis inline. Fix définitif si fichiers > 100 Mo courants : pre-watermark à l'upload.
 
 - [x] **Validation request body `checkout.ts` sans runtime check** (`purchases/index.ts`)
   `priceEur: "not-a-number"` passait le guard `!priceEur` (truthy) → `toFixed(2)` crash runtime (TypeError). `city`/`country`/`zip` non vérifiés → 500 au lieu de 400. ✓ Corrigé 2026-04-28 : `typeof priceEur !== 'number' || priceEur <= 0` + guard address complet dans `purchases/index.ts`.
@@ -161,8 +161,8 @@ Revue du 2026-04-25, mise à jour 2026-05-04 (revue sécurité Tests Phase 1 #2-
 - [ ] **Vars d'env Brevo + alerte non configurées en prod** (`.env.platform.example`)
   `BREVO_API_KEY`, `BREVO_FROM_EMAIL`, `BREVO_FROM_NAME`, `ADMIN_ALERT_EMAIL` documentées dans `.env.platform.example` mais non injectées dans l'environnement prod. Sans `BREVO_API_KEY`, les emails sont skippés silencieusement. Ops : ajouter ces vars dans le serveur / Docker run env avant lancement.
 
-- [ ] **Sync Ghost tier sur événements abonnement non implémentée** (`payments/webhooks/stripe-handler.ts`, `payments/webhooks/mollie-handler.ts`)
-  Stripe — 4 cas non câblés : (1) `checkout.session.completed` mode subscription → tier Ghost non mis à jour ; (2) `customer.subscription.updated` → sync tier depuis `price.id` ; (3) `customer.subscription.deleted` → downgrade vers free ; (4) `invoice.payment_failed` → notifier membre + grace period. Mollie — 2 cas : paiement subscription `paid` → tier non mis à jour ; `failed/canceled/expired` → membre non notifié. Bloqué : mapping `price.id / plan → tier slug` non défini. À traiter avant activation abonnements.
+- [x] **Sync Ghost tier sur événements abonnement** (`payments/webhooks/stripe-handler.ts`, `payments/webhooks/mollie-handler.ts`)
+  ✓ Implémenté. Stripe — 4 cas câblés : `checkout.session.completed` subscription → `updateGhostMemberTier` ; `customer.subscription.updated` → sync tier via `STRIPE_PRICE_LECTEUR/INTIME/COLLECTOR` → tier slug ; `customer.subscription.deleted` → downgrade `free` + email résiliation ; `invoice.payment_failed` → email membre. Mollie — 2 cas : `paid` subscription → `updateGhostMemberTier` via `meta.tier` ; `failed/canceled/expired` → email membre. Mapping Stripe : `getPriceIds()` lit `STRIPE_PRICE_*` env vars. ⚠️ Vars `STRIPE_PRICE_*` à injecter en prod (ajoutées à `.env.platform.example`).
 
 - [x] **Webhook Ghost — pas de protection replay** (`members/ghost-webhook.ts`)
   Timestamp `t=` utilisé dans HMAC mais âge non vérifié → replay valide indéfiniment. ✓ Corrigé 2026-04-28 : `parseInt(ts)` + guard `isNaN` (timestamp malformé = reject) + `|now - ts| > 300s` = reject. Check avant HMAC (cheap first).
@@ -197,6 +197,15 @@ Analyse détaillée 2026-04-29. Priorité recommandée : 5 → 4 → 2 → 1 →
 
 - [x] **Tier rank case-sensitive** (`downloads/access.ts:4-8`)
   `TIER_RANK['Lecteur']` = undefined → tier `0` silencieux. ✓ Corrigé 2026-04-28 : `.toLowerCase()` appliqué sur le slug dans `getMemberTier()` (`lib/ghost-client.ts`).
+
+---
+
+## Corrigé en session 2026-05-05
+
+- [x] **MySQL platform_user** (`lib/db.ts`, `docker/ghost-dev/entrypoint.sh`) — Application tourne maintenant avec `platform_user` (DML seulement). `entrypoint.sh` supporte `PLATFORM_DB_MIGRATION_USER`/`PLATFORM_DB_MIGRATION_PASSWORD` pour séparer l'user DDL migrations de l'user DML app.
+- [x] **OOM downloads** (`downloads/r2.ts`, `downloads/index.ts`) — `transformToByteArray()` + garde-fou 413 à 100 Mo (`DOWNLOAD_MAX_WATERMARK_BYTES`).
+- [x] **Webhook Ghost lifecycle abonnements** (`payments/webhooks/stripe-handler.ts`, `payments/webhooks/mollie-handler.ts`) — `checkout.session.completed` subscription, `customer.subscription.updated/deleted`, `invoice.payment_failed` (Stripe) + `paid` subscription, `failed/canceled/expired` (Mollie) → `updateGhostMemberTier` + emails transactionnels.
+- [x] **Pseudo unique membre** (`members/`, `migrations/001`) — Module complet : 4 endpoints (signup, pseudo-available, GET/PATCH pseudo) + webhook Ghost `member.deleted` (HMAC-SHA256, replay ±300s) + table `platform_member_pseudos` (UNIQUE member_id + pseudo) + rate limiters.
 
 ---
 
@@ -280,5 +289,5 @@ Ces points cassent en production réelle. Périmètre actif = Printful + downloa
 
 - **Option E email capture** (documentée dans CLAUDE.md) : si liste Ghost doit = opt-in confirmés seulement, basculer vers flow async MailerLite webhook → Ghost member.
 - **PII metadata** : nom, email, adresse en clair dans metadata Stripe/Mollie. RGPD. Extraire vers table `orders`, garder seulement `order_id` en metadata.
-- **Watermark streaming** : pdf-lib charge tout en mémoire. Si fichiers > 50MB courants, investiguer streaming.
+- **Watermark streaming** : pdf-lib charge tout en mémoire. Garde-fou 413 à 100 Mo en place (2026-05-05). Si fichiers > 100 Mo courants, investiguer pre-watermark à l'upload (stocke le PDF watermarké, pas l'original).
 - **Bookvault** : intégration complète à durcir (guards API response, dedup clé, metadata validation) avant activation.

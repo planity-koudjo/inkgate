@@ -29,8 +29,10 @@ if [ -f /mnt/shared-config/.env.stripe ]; then
     fi
 fi
 
-# Run platform DB migrations before Ghost boots
+# Run platform DB migrations before Ghost boots (uses root credentials if set separately)
 echo "[platform] Running migrations..."
+PLATFORM_DB_USER=${PLATFORM_DB_MIGRATION_USER:-${PLATFORM_DB_USER:-root}} \
+PLATFORM_DB_PASSWORD=${PLATFORM_DB_MIGRATION_PASSWORD:-${PLATFORM_DB_PASSWORD:-root}} \
 node /home/ghost/platform/scripts/migrate.js
 echo "[platform] Migrations done"
 

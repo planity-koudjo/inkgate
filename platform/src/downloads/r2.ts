@@ -1,5 +1,4 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
-import type { Readable } from 'node:stream';
 import { DEFAULT_ACCESS_TYPE, DEFAULT_MIN_TIER } from './access';
 import type { AccessType } from './access';
 
@@ -21,6 +20,7 @@ export interface FileMetadata {
     accessType: AccessType;
     description: string;
     originalName: string;
+    sizeBytes?: number;
 }
 
 export async function uploadToR2(
@@ -56,6 +56,7 @@ export async function getFileMetadata(fileId: string): Promise<FileMetadata | nu
             accessType: (m['access-type'] ?? DEFAULT_ACCESS_TYPE) as AccessType,
             description: m['description'] ?? '',
             originalName: m['original-name'] ?? `${fileId}.pdf`,
+            sizeBytes: res.ContentLength ?? 0,
         };
     } catch (err: unknown) {
         // 404 = object does not exist → return null (caller shows 404)
@@ -66,23 +67,12 @@ export async function getFileMetadata(fileId: string): Promise<FileMetadata | nu
     }
 }
 
-function toBuffer(chunk: unknown): Buffer {
-    if (Buffer.isBuffer(chunk)) return chunk;
-    if (typeof chunk === 'string') return Buffer.from(chunk, 'binary');
-    return Buffer.from(chunk as Uint8Array);
-}
-
 export async function streamFromR2(fileId: string): Promise<Uint8Array> {
     const client = getClient();
     const res = await client.send(new GetObjectCommand({
         Bucket: BUCKET(),
         Key: `downloads/${fileId}.pdf`,
     }));
-
-    const stream = res.Body as Readable;
-    const chunks: Buffer[] = [];
-    for await (const chunk of stream) {
-        chunks.push(toBuffer(chunk));
-    }
-    return Buffer.concat(chunks);
+    // transformToByteArray() avoids intermediate chunk[] + Buffer.concat double-allocation
+    return res.Body!.transformToByteArray();
 }

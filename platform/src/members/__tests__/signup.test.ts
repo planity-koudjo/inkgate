@@ -346,18 +346,22 @@ describe('PATCH /members/pseudo', () => {
         expect(mockedGhost.updateGhostName).toHaveBeenCalledWith(MEMBER_ID, 'alice');
     });
 
-    it('0 rows updated (no pseudo yet) → 404', async () => {
+    it('0 rows updated (orphan — no pseudo yet) → upsert → 200', async () => {
         mockedJwt.verifyGhostMemberJWT.mockResolvedValue(JWT_PAYLOAD);
         mockedRepo.getByPseudo.mockResolvedValue(null);
         mockedRepo.updatePseudo.mockResolvedValue(0);
+        mockedRepo.insert.mockResolvedValue(undefined);
+        mockedGhost.updateGhostName.mockResolvedValue(undefined);
 
         const res = await request(app)
             .patch('/members/pseudo')
             .set('Authorization', 'Bearer validtoken')
             .send({ pseudo: 'bob' });
 
-        expect(res.status).toBe(404);
-        expect(mockedGhost.updateGhostName).not.toHaveBeenCalled();
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ pseudo: 'bob' });
+        expect(mockedRepo.insert).toHaveBeenCalledWith(MEMBER_ID, 'bob');
+        expect(mockedGhost.updateGhostName).toHaveBeenCalledWith(MEMBER_ID, 'bob');
     });
 
     it('update race condition ER_DUP_ENTRY → 409', async () => {

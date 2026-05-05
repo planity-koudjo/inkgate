@@ -149,6 +149,12 @@ router.get('/:fileId', downloadLimiter, async (req: Request, res: Response) => {
         return res.status(403).json({ error: access.reason });
     }
 
+    const maxBytes = Number(process.env.DOWNLOAD_MAX_WATERMARK_BYTES ?? String(100 * 1024 * 1024));
+    if (maxBytes > 0 && (meta.sizeBytes ?? 0) > maxBytes) {
+        logging.warn(`[downloads] file too large for watermarking fileId=${fileId} size=${meta.sizeBytes}`);
+        return res.status(413).json({ error: 'File too large for direct download' });
+    }
+
     try {
         const pdfBytes = await streamFromR2(fileId);
         const watermarked = await watermarkPDF(pdfBytes, access.email);

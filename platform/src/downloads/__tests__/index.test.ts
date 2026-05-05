@@ -49,6 +49,7 @@ const validMeta = {
     accessType: 'both' as const,
     description: 'test file',
     originalName: 'document.pdf',
+    sizeBytes: 1024,
 };
 
 beforeEach(() => {
@@ -186,6 +187,24 @@ describe('GET /downloads/:fileId — metadata', () => {
         const res = await request(app).get(`/downloads/${VALID_FILE_ID}`);
         expect(res.status).toBe(503);
         expect(res.body.error).toBe('Storage unavailable');
+    });
+});
+
+describe('GET /downloads/:fileId — taille', () => {
+    it('fichier > DOWNLOAD_MAX_WATERMARK_BYTES → 413', async () => {
+        mockGetFileMetadata.mockResolvedValue({ ...validMeta, sizeBytes: 200 * 1024 * 1024 });
+        process.env.DOWNLOAD_MAX_WATERMARK_BYTES = String(100 * 1024 * 1024);
+        const res = await request(app).get(`/downloads/${VALID_FILE_ID}`);
+        expect(res.status).toBe(413);
+        delete process.env.DOWNLOAD_MAX_WATERMARK_BYTES;
+    });
+
+    it('DOWNLOAD_MAX_WATERMARK_BYTES=0 désactive le garde → pas de 413', async () => {
+        mockGetFileMetadata.mockResolvedValue({ ...validMeta, sizeBytes: 999 * 1024 * 1024 });
+        process.env.DOWNLOAD_MAX_WATERMARK_BYTES = '0';
+        const res = await request(app).get(`/downloads/${VALID_FILE_ID}`);
+        expect(res.status).not.toBe(413);
+        delete process.env.DOWNLOAD_MAX_WATERMARK_BYTES;
     });
 });
 
